@@ -1,0 +1,14 @@
+# Python Bytecode & Cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment & IDE
+.venv/
+.env
+.idea/
+.vscode/
+
+# Project Outputs & DB
+data/*
+*.log

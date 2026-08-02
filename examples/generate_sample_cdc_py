@@ -1,0 +1,157 @@
+"""
+CDC Sample Data Generator
+
+Generates synthetic MongoDB Change Stream JSONL files using time-partitioned 
+directory structures (YYYY/MM/DD/HH/events-*.jsonl) to test the ETL pipeline.
+"""
+
+import argparse
+import json
+import random
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# Sample data pools for synthetic generation
+FIRST_NAMES = ["Alex", "Jordan", "Taylor", "Morgan", "Sam", "Chris", "Pat", "Riley"]
+LAST_NAMES = ["Smith", "Taylor", "Müller", "Garcia", "Silva", "Kovacs", "Dupont"]
+DOMAINS = ["gmail.com", "outlook.com", "yahoo.com", "proton.mail", "company.de"]
+COUNTRIES = ["Germany", "Switzerland", "Spain", "United Kingdom", "France", "Italy"]
+GENDERS = ["female", "male", "non-binary", "prefer_not_to_say"]
+
+
+def generate_random_date(start_year: int = 1970, end_year: int = 2005) -> str:
+    """Generates a random birthdate YYYY-MM-DD."""
+    start = datetime(start_year, 1, 1)
+    days = random.randint(0, (datetime(end_year, 12, 31) - start).days)
+    return (start + timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def create_synthetic_event(user_id: str, op_type: str, base_time: datetime) -> dict:
+    """Creates a realistic CDC event matching the MongoDB Change Stream schema."""
+    event_uuid = f"evt-{random.randint(100000, 999999)}-{random.randint(1000, 9999)}"
+    source_ts = base_time.isoformat()
+    read_ts = (base_time + timedelta(seconds=random.randint(1, 5))).isoformat()
+
+    event = {
+        "uuid": event_uuid,
+        "source_timestamp": source_ts,
+        "read_timestamp": read_ts,
+        "source_metadata": {
+            "change_type": op_type,
+            "db": "production",
+            "collection": "users",
+        },
+    }
+
+    if op_type == "DELETE":
+        event["payload"] = {"_id": user_id}
+    else:
+        fname = random.choice(FIRST_NAMES)
+        lname = random.choice(LAST_NAMES)
+        domain = random.choice(DOMAINS)
+
+        event["payload"] = {
+            "_id": user_id,
+            "firstname": fname,
+            "lastname": lname,
+            "email": f"{fname.lower()}.{lname.lower()}_{random.randint(10,99)}@{domain}",
+            "phone": f"+1-555-{random.randint(100,999)}-{random.randint(1000,9999)}",
+            "birthday": generate_random_date(),
+            "gender": random.choice(GENDERS),
+            "address": {
+                "street": f"{random.randint(10, 999)} Main Street",
+                "city": "Sample City",
+                "zipcode": str(random.randint(10000, 99999)),
+                "country": random.choice(COUNTRIES),
+            },
+        }
+
+    return event
+
+
+def generate_partitioned_cdc_dataset(
+    base_dir: Path, num_users: int = 200, mutability_rate: float = 0.3
+) -> None:
+    """Generates CDC events and splits them across YYYY/MM/DD/HH/events-*.jsonl partition paths."""
+    events_by_partition: dict[Path, list[dict]] = {}
+    base_time = datetime(2026, 2, 5, 16, 0, 0, tzinfo=timezone.utc)
+
+    print(f"🔄 Generating CDC stream for {num_users} users across partitioned paths...")
+
+    for i in range(1, num_users + 1):
+        user_id = f"usr_{i:06d}"
+        
+        # Advance time slightly for each event cluster
+        base_time += timedelta(seconds=random.randint(5, 45))
+
+        # Build directory partition path: base_dir/YYYY/MM/DD/HH
+        partition_path = (
+            base_dir
+            / base_time.strftime("%Y")
+            / base_time.strftime("%m")
+            / base_time.strftime("%d")
+            / base_time.strftime("%H")
+        )
+
+        if partition_path not in events_by_partition:
+            events_by_partition[partition_path] = []
+
+        # 1. INSERT operation
+        events_by_partition[partition_path].append(
+            create_synthetic_event(user_id, "INSERT", base_time)
+        )
+
+        # 2. Optional UPDATE / DELETE operation
+        if random.random() < mutability_rate:
+            base_time += timedelta(minutes=random.randint(1, 12))
+            second_op = "DELETE" if random.random() < 0.2 else "UPDATE"
+            
+            # Recalculate partition path in case hour shifted
+            updated_partition = (
+                base_dir
+                / base_time.strftime("%Y")
+                / base_time.strftime("%m")
+                / base_time.strftime("%d")
+                / base_time.strftime("%H")
+            )
+            if updated_partition not in events_by_partition:
+                events_by_partition[updated_partition] = []
+
+            events_by_partition[updated_partition].append(
+                create_synthetic_event(user_id, second_op, base_time)
+            )
+
+    # Write files into each directory partition
+    total_events = 0
+    for part_dir, events in events_by_partition.items():
+        part_dir.mkdir(parents=True, exist_ok=True)
+        file_path = part_dir / "events-001.jsonl"
+        
+        random.shuffle(events)  # Simulate out-of-order stream arrival
+        with open(file_path, "w", encoding="utf-8") as f:
+            for ev in events:
+                f.write(json.dumps(ev) + "\n")
+        
+        total_events += len(events)
+        print(f"  📄 Written {len(events)} events to -> {file_path}")
+
+    print(f"✅ Generated total {total_events} CDC events across {len(events_by_partition)} partition directory(ies)!")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Partitioned Synthetic CDC Generator")
+    parser.add_argument(
+        "--base-dir",
+        type=str,
+        default="data/users",
+        help="Base directory path to nest partition folders under",
+    )
+    parser.add_argument(
+        "--users",
+        type=int,
+        default=300,
+        help="Number of distinct users to generate",
+    )
+
+    args = parser.parse_args()
+    generate_partitioned_cdc_dataset(Path(args.base_dir), args.users)
