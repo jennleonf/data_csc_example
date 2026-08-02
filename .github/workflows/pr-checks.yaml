@@ -1,0 +1,17 @@
+name: Run Pytest
+
+on:
+  pull_request:
+    branches: main
+
+jobs:
+  say-hello:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v4
+
+
+      - name: Run a message script
+        run: echo "Hello world! Your GitHub Action is working successfully."
