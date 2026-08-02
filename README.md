@@ -4,12 +4,13 @@ A modern, pythonic Change Data Capture (CDC) processing pipeline built with **Py
 
 This pipeline reads MongoDB change stream JSONL files, anonymizes PII (hashing IDs, bucketing dates of birth into 10-year age groups, stripping direct PII), and constructs an active user state layer using DuckDB's native windowing features.
 
----
-
 ## 🛠 Project Architecture
 
 ```text
 data_cdc_example/
+├── .github/
+│   └── workflows/
+│       └── pr-checks.yml            # CI check: runs pytest on every PR
 ├── data/                       # Local data folder (git-ignored)
 │   └── users/                  # Put your raw partitioned JSONL events here!
 ├── tests/                      # Pytest suite
@@ -41,7 +42,7 @@ Prerequisites
 ### 1. Installation
 Clone the repository and install dependencies using Poetry:
 ```
-git clone <repo-url>
+git clone https://github.com/jennleonf/data_cdc_example.git
 cd data_cdc_example
 poetry env use 3.12.9
 poetry install
@@ -88,7 +89,11 @@ We use pytest for unit and integration testing. Add pytest to dev dependencies i
 Run all tests:
 
 ```Bash
+# Run tests
 poetry run pytest
+
+# Run linter
+poetry run ruff check .
 ```
 
 
@@ -111,8 +116,8 @@ data/
 ```
 
 
-### 📄 Expected Event Schema & Samples
-Each line in your .jsonl file must represent a single JSON object.
+### 📄 Expected Event Schema & Data Format
+The pipeline expects JSONL (JSON Lines) files formatted according to standard MongoDB Change Streams (CDC) output.
 
 1. INSERT Operation Example
 ```json
@@ -189,3 +194,10 @@ Each line in your .jsonl file must represent a single JSON object.
 }
 ```
 
+🤖 AI Collaboration Log
+This repository was bootstrapped, configured, and architected in collaboration with Gemini. Gemini served as an AI co-engineer across the following tasks:
+
+- **Comprehensive README:** Co-authored project setup guides, step-by-step CLI execution instructions, and annotated change stream event schema examples (`INSERT`, `UPDATE`, `DELETE`).
+- **Hands-on Problem Solving:** Assisted with active troubleshooting and bug fixing throughout development—resolving script errors, CLI argument parsing issues, and dataset directory pathing.
+- **Project Organization:** Helped clean up, standardise, and modularise the project structure (src/data_cdc/ modules vs tests/), ensuring clean separation of concerns between extraction, transformation, utilities, and execution.
+- * **Fix PR Testing:** Assisted in the fix and cleanup of GitHub Actions workflow (`.github/workflows/pr-checks.yml`) to automatically run the `pytest` suite on every Pull Request to ensure test greenness before merging.
